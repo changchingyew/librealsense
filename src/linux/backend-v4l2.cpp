@@ -128,6 +128,27 @@ namespace librealsense
 {
     namespace platform
     {
+        // Set the range of the OFD lock of a named mutex. Device nodes are locked as a whole. Under
+        // the libcamera V4L2 compatibility layer (libcamerify), opening a video node returns an
+        // eventfd, and all eventfds share a single anonymous inode, so whole-file locks of different
+        // nodes would conflict with each other, and a device locking its depth and color nodes
+        // would deadlock. Lock one byte at the offset of the device number of the node instead,
+        // which still excludes the other users of the same node, in any process.
+        static void set_lock_range( int fd, const std::string & device_path, struct flock & fl )
+        {
+            fl.l_whence = SEEK_SET;
+            fl.l_start = 0;
+            fl.l_len = 0;  // Lock the entire file
+
+            struct stat fd_stat, path_stat;
+            if( fstat( fd, &fd_stat ) == 0 && ! S_ISCHR( fd_stat.st_mode )
+                && stat( device_path.c_str(), &path_stat ) == 0 && S_ISCHR( path_stat.st_mode ) )
+            {
+                fl.l_start = static_cast< off_t >( path_stat.st_rdev );
+                fl.l_len = 1;
+            }
+        }
+
         named_mutex::named_mutex(const std::string& device_path, unsigned timeout)
             : _device_path(device_path),
               _timeout(timeout), // TODO: try to lock with timeout
@@ -193,9 +214,7 @@ namespace librealsense
                     // Note - OFD locks are linux standart not POSIX.
                     struct flock fl;
                     memset( &fl, 0, sizeof( fl ) );
-                    fl.l_whence = SEEK_SET;
-                    fl.l_start = 0;
-                    fl.l_len = 0; // Lock the entire file
+                    set_lock_range( _fildes, _device_path, fl );
                     fl.l_type = F_WRLCK;
                     auto ret = fcntl( _fildes, F_OFD_SETLKW, &fl );
                     if( 0 != ret )
@@ -224,9 +243,7 @@ namespace librealsense
             {
                 struct flock fl;
                 memset( &fl, 0, sizeof( fl ) );
-                fl.l_whence = SEEK_SET;
-                fl.l_start = 0;
-                fl.l_len = 0;
+                set_lock_range( _fildes, _device_path, fl );
                 fl.l_type = F_UNLCK;
                 auto ret = fcntl( _fildes, F_OFD_SETLKW, &fl );
                 if( 0 != ret )
@@ -248,9 +265,7 @@ namespace librealsense
 
                     struct flock fl;
                     memset( &fl, 0, sizeof( fl ) );
-                    fl.l_whence = SEEK_SET;
-                    fl.l_start = 0;
-                    fl.l_len = 0; // Lock the entire file
+                    set_lock_range( _fildes, _device_path, fl );
                     fl.l_type = F_WRLCK;
                     auto ret = fcntl( _fildes, F_OFD_SETLK, &fl );
                     if( 0 != ret )
