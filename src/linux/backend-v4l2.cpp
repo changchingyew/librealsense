@@ -970,6 +970,14 @@ namespace librealsense
             std::string bus_info, card;
             v4l_mipi_logic::get_device_info(dev_name, bus_info, card);
 
+            // The libcamera V4L2 compatibility layer (libcamerify) reports a bus_info of
+            // "libcamera:<camera index>", which differs for each stream of a camera, whereas
+            // all the nodes of the ISYS share theirs. Drop the index so that the streams of a
+            // camera are grouped as with the kernel nodes.
+            static const std::string libcamera_bus = "libcamera:";
+            if( bus_info.compare( 0, libcamera_bus.size(), libcamera_bus ) == 0 )
+                bus_info = "libcamera";
+
             // Resolve PID/VID from the depth node; sibling color/IR/IMU nodes inherit it via mipi_id
             try
             {
