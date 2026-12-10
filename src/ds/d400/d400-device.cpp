@@ -1057,8 +1057,27 @@ namespace librealsense
                 }
             }
 
+            // Older MIPI/GMSL d4xx drivers don't expose the readout shaping control
+            // even when the firmware supports it; querying it would then fail the device.
+            auto readout_shaping_supported = [&]()
+            {
+                try
+                {
+                    raw_depth_sensor->invoke_powered(
+                        [&]( platform::uvc_device & dev )
+                        { return dev.get_xu_range( depth_xu, DS5_READOUT_SHAPING, sizeof( uint8_t ) ); } );
+                    return true;
+                }
+                catch( const std::exception & e )
+                {
+                    LOG_WARNING( "Readout shaping is not supported by the backend: " << e.what() );
+                    return false;
+                }
+            };
+
             if( _fw_version >= firmware_version( "5.17.3.13" )
-                && val_in_range( _pid, { RS405_PID, RS455_PID, RS457_PID, RS435I_PID, RS401_GMSL_PID } ) )
+                && val_in_range( _pid, { RS405_PID, RS455_PID, RS457_PID, RS435I_PID, RS401_GMSL_PID } )
+                && readout_shaping_supported() )
             {
                 depth_sensor.register_option( RS2_OPTION_READOUT_SHAPING,
                     std::make_shared< uvc_xu_option< uint8_t > >( raw_depth_sensor, depth_xu,
